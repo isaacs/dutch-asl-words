@@ -117,20 +117,21 @@ const quiz = i => {
   const $after = el(
     'div',
     { className: 'after' },
-    nextButton(),
     el(
       'a',
       {
+        className: 'small',
         href: `https://aslsignbank.com/dictionary/gloss/${sign}.html`,
         target: '_blank',
         rel: 'noopener',
       },
-      `${t.source}: ASL Signbank`,
+      t.source,
     ),
+    nextButton(),
     el(
       'button',
       {
-        className: 'hide',
+        className: 'small',
         onclick: () => {
           state[w] = { s: HIDDEN, d: 0, t: Date.now() }
           changed()

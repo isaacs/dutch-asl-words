@@ -103,7 +103,8 @@ button.next {
   background: #2d6cdf;
   color: #fff;
   font-size: 1rem;
-  min-width: 10em;
+  min-width: 8em;
+  min-height: 2.9rem;
 }
 button.hide {
   background: none;
@@ -113,16 +114,30 @@ button.hide {
   padding: 0.2em;
 }
 .after {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 0.3em;
-  font-size: 0.8rem;
-  color: #8fa3b3;
+  gap: 0.6em;
+  width: min(100%, 26em);
   visibility: hidden;
 }
 .after.shown {
   visibility: visible;
+}
+/* The source link and the button that hides a wrong pair. */
+.small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.9rem;
+  padding: 0.4em 0.6em;
+  border: 0;
+  border-radius: 12px;
+  background: #22364a;
+  color: #b9c7d3;
+  font-size: 0.8rem;
+  text-align: center;
+  text-decoration: none;
 }
 
 form {
