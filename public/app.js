@@ -88,10 +88,9 @@ const next = () => {
   $stats.textContent = `${seen.length} / ${cards.length} ${t.words}`
 }
 
-const nextButton = () => {
-  keys = { Enter: next, ' ': next }
-  return el('button', { className: 'next', onclick: next }, t.next)
-}
+const nextKeys = { Enter: next, ' ': next }
+const nextButton = () =>
+  el('button', { className: 'next', onclick: next }, t.next)
 
 // First time: show the word and the sign together.
 const intro = i => {
@@ -104,6 +103,7 @@ const intro = i => {
     el('div', { className: 'prompt' }, video(sign)),
     nextButton(),
   )
+  keys = nextKeys
 }
 
 // Show a word with 3 signs, or a sign with 3 words.
@@ -112,10 +112,36 @@ const quiz = i => {
   const toSign = Math.random() < 0.5
   const usable = j => state[cards[j][0]]?.s !== HIDDEN
   const options = shuffle([i, ...distractors(cards, i, usable)])
-  const $after = el('div', { className: 'after' })
+  // This area is in the page from the start, but not visible, so
+  // that an answer does not move the choices.
+  const $after = el(
+    'div',
+    { className: 'after' },
+    nextButton(),
+    el(
+      'a',
+      {
+        href: `https://aslsignbank.com/dictionary/gloss/${sign}.html`,
+        target: '_blank',
+        rel: 'noopener',
+      },
+      `${t.source}: ASL Signbank`,
+    ),
+    el(
+      'button',
+      {
+        className: 'hide',
+        onclick: () => {
+          state[w] = { s: HIDDEN, d: 0, t: Date.now() }
+          changed()
+          next()
+        },
+      },
+      t.hide,
+    ),
+  )
 
   const choose = j => {
-    keys = {}
     buttons.forEach((b, n) => {
       b.disabled = true
       if (options[n] === i) b.classList.add('right')
@@ -123,30 +149,8 @@ const quiz = i => {
     })
     answer(state, w, j === i, Date.now())
     changed()
-    $after.append(
-      nextButton(),
-      el(
-        'a',
-        {
-          href: `https://aslsignbank.com/dictionary/gloss/${sign}.html`,
-          target: '_blank',
-          rel: 'noopener',
-        },
-        `${t.source}: ASL Signbank`,
-      ),
-      el(
-        'button',
-        {
-          className: 'hide',
-          onclick: () => {
-            state[w] = { s: HIDDEN, d: 0, t: Date.now() }
-            changed()
-            next()
-          },
-        },
-        t.hide,
-      ),
-    )
+    $after.classList.add('shown')
+    keys = nextKeys
   }
 
   const buttons = options.map(j =>
