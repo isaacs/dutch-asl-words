@@ -20,8 +20,10 @@ body {
 header,
 footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.5em;
+  gap: 0.2em 0.5em;
+  white-space: nowrap;
   padding: 0.4em 0.8em;
   font-size: 0.75rem;
   color: #8fa3b3;
@@ -29,6 +31,7 @@ footer {
 footer {
   display: block;
   text-align: center;
+  white-space: normal;
 }
 footer p {
   margin: 0;
@@ -187,4 +190,128 @@ header button.hide {
     width: min(30vw, 22em);
     max-height: 45dvh;
   }
+}
+
+/* The progress page */
+.page {
+  --stage-0: #1757ac;
+  --stage-1: #338ced;
+  --stage-2: #9dc8f7;
+  display: block;
+  overflow-y: auto;
+  width: min(100%, 40em);
+  margin: 0 auto;
+  padding: 0 0.8em 2em;
+}
+.page h1 {
+  font-size: 1.3rem;
+  margin: 1.4em 0 0.4em;
+}
+.page h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 1rem;
+  margin: 0 0 0.5em;
+}
+.page section {
+  background: #1b2b3a;
+  border-radius: 12px;
+  padding: 0.8em;
+  margin-bottom: 0.7em;
+}
+.count {
+  font-weight: 400;
+  font-size: 0.85rem;
+  color: #b9c7d3;
+  font-variant-numeric: tabular-nums;
+}
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.stage-0 {
+  background: var(--stage-0);
+}
+.stage-1 {
+  background: var(--stage-1);
+}
+.stage-2 {
+  background: var(--stage-2);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 1em;
+  margin: 0.5em 0;
+  font-size: 0.8rem;
+  color: #b9c7d3;
+}
+.legend i {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 2px;
+  margin-inline-end: 0.4em;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+  direction: ltr;
+}
+.chart .axis {
+  stroke: #33475a;
+}
+.chart .line {
+  fill: none;
+  stroke: var(--stage-1);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.chart .dot {
+  fill: var(--stage-1);
+  stroke: #1b2b3a;
+  stroke-width: 2;
+}
+.chart .value {
+  fill: #eef3f7;
+  font-size: 11px;
+}
+.chart .tick {
+  fill: #8fa3b3;
+  font-size: 9px;
+}
+.row {
+  display: grid;
+  grid-template-columns: 6em 1fr 3em;
+  align-items: center;
+  gap: 0.6em;
+  margin: 0.5em 0;
+  font-size: 0.9rem;
+}
+.row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row.me .name {
+  font-weight: 700;
+}
+.row .count {
+  text-align: end;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  background: #14202b;
+  border-radius: 12px;
+  padding-inline-start: 0.8em;
 }

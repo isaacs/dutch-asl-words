@@ -270,6 +270,20 @@ const setLang = async l => {
     ),
   )
   $user.replaceChildren(
+    el(
+      'a',
+      {
+        href: 'stats',
+        onclick: async e => {
+          // Send the last answers first, so the page shows them.
+          e.preventDefault()
+          if (dirty) await sync()
+          location.href = 'stats'
+        },
+      },
+      t.progress,
+    ),
+    ' ',
     $lang,
     ` ${user} · `,
     el('button', { className: 'hide', onclick: logout }, t.logout),

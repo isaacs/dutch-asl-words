@@ -128,6 +128,7 @@ const noSign = e => e === 'the' || e === 'an' || (e.length === 1 && e !== 'i')
 mkdirSync(ROOT + 'public/v', { recursive: true })
 mkdirSync(ROOT + 'public/data', { recursive: true })
 const used = new Set()
+const counts = {}
 for (const lang of LANGS) {
   // Each card is [word, signIds]. The first sign id is the one the
   // app shows. The others are signs that could also be correct, so
@@ -145,8 +146,11 @@ for (const lang of LANGS) {
     used.add(signs[0])
   }
   writeFileSync(`${ROOT}public/data/${lang}.json`, JSON.stringify(cards))
+  counts[lang] = cards.length
   console.log(`${lang}: ${cards.length} cards`)
 }
+// The progress page needs only the number of cards in each language.
+writeFileSync(ROOT + 'public/data/index.json', JSON.stringify(counts))
 console.log(`${used.size} videos`)
 
 const todo = [...used].filter(id => !existsSync(`${ROOT}public/v/${id}.mp4`))

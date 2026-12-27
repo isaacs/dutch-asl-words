@@ -7,6 +7,9 @@
 //   session:<token>  the user name of a logged in browser
 //   lang:<name>      the written language that user chose last
 //   state:<name>:<lang>  the learning state of that user in a language
+//   history:<name>:<lang>  { [date]: number of words seen } by day
+import { HIDDEN } from '../public/srs.js'
+
 export default {
   async fetch(req, env) {
     const { pathname } = new URL(req.url)
@@ -16,6 +19,8 @@ export default {
     if (pathname === '/api/me') return me(req, env)
     if (pathname === '/api/lang') return lang(req, env)
     if (pathname === '/api/state') return state(req, env)
+    if (pathname === '/api/stats') return stats(req, env)
+    if (pathname === '/api/unhide') return unhide(req, env)
     return new Response('not found', { status: 404 })
   },
 }
@@ -125,12 +130,82 @@ const state = async (req, env) => {
   if (!/^[a-z]{2}$/.test(language)) return new Response(null, { status: 400 })
   const key = `state:${name}:${language}`
   if (req.method === 'PUT') {
-    await env.STATE.put(key, await req.text())
+    const records = await req.json().catch(() => null)
+    if (!records) return new Response(null, { status: 400 })
+    await env.STATE.put(key, JSON.stringify(records))
+    await record(env, name, language, records)
     return new Response(null, { status: 204 })
   }
   return new Response((await env.STATE.get(key)) ?? '{}', {
     headers: { 'content-type': 'application/json' },
   })
+}
+
+// Count the words of a state by stage: in the first day, known, and
+// well known (an interval of 16 days or more).
+const stages = records => {
+  const out = [0, 0, 0]
+  for (const { s } of Object.values(records)) {
+    if (s !== HIDDEN) out[s < 2 ? 0 : s < 5 ? 1 : 2]++
+  }
+  return out
+}
+
+// Save the number of words seen today (UTC) for the progress chart.
+const record = async (env, name, language, records) => {
+  const key = `history:${name}:${language}`
+  const history = (await env.STATE.get(key, 'json')) ?? {}
+  const [a, b, c] = stages(records)
+  history[new Date().toISOString().slice(0, 10)] = a + b + c
+  await env.STATE.put(key, JSON.stringify(history))
+}
+
+// Data for the progress page: the hidden words and history of the
+// user, and the stage counts of all users in each language.
+const stats = async (req, env) => {
+  const name = await whoami(req, env)
+  if (!name) return new Response(null, { status: 401 })
+  const langs = {}
+  const board = {}
+  const { keys } = await env.STATE.list({ prefix: 'state:' })
+  await Promise.all(
+    keys.map(async ({ name: key }) => {
+      const [, user, language] = key.split(':')
+      if (!language) return
+      const records = (await env.STATE.get(key, 'json')) ?? {}
+      ;(board[language] ??= []).push({ name: user, stages: stages(records) })
+      if (user !== name) return
+      langs[language] = {
+        hidden: Object.keys(records).filter(w => records[w].s === HIDDEN),
+        history:
+          (await env.STATE.get(`history:${name}:${language}`, 'json')) ?? {},
+      }
+    }),
+  )
+  return Response.json({
+    username: name,
+    lang: (await env.STATE.get(`lang:${name}`)) ?? 'nl',
+    langs,
+    board,
+  })
+}
+
+// Make a hidden word a card again. The new record is due now. Its
+// time is new, so it replaces the hidden record on each device.
+const unhide = async (req, env) => {
+  const name = await whoami(req, env)
+  if (!name) return new Response(null, { status: 401 })
+  const language = new URL(req.url).searchParams.get('lang') ?? ''
+  const key = `state:${name}:${language}`
+  const records = await env.STATE.get(key, 'json')
+  const word = await req.text()
+  if (req.method !== 'POST' || records?.[word]?.s !== HIDDEN) {
+    return new Response(null, { status: 400 })
+  }
+  const now = Date.now()
+  records[word] = { s: 0, d: now, t: now }
+  await env.STATE.put(key, JSON.stringify(records))
+  return new Response(null, { status: 204 })
 }
 
 // Safari plays a video only if the server answers byte range requests.
