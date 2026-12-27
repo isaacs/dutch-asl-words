@@ -6,12 +6,14 @@
 //   <lang>_50k.txt  word frequency list (hermitdave/FrequencyWords)
 //   <lang>-en.txt   word pairs to English (facebookresearch/MUSE)
 //   yi-kaikki.jsonl Yiddish entries of Wiktionary (kaikki.org)
+//   de-sentences.tsv.bz2  German sentences (tatoeba.org)
 // Input from fetch-signbank.mjs:
 //   signbank.json
 //
 // English is the link between a language and the signs. Only the
 // English data file has English words in it.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 
 const ROOT = new URL('..', import.meta.url).pathname
 const CACHE = ROOT + '.cache/'
@@ -23,12 +25,18 @@ const PAIRS = 'https://dl.fbaipublicfiles.com/arrival/dictionaries/'
 const YIDDISH =
   'https://kaikki.org/dictionary/Yiddish/kaikki.org-dictionary-Yiddish.jsonl'
 
+const GERMAN_SENTENCES =
+  'https://downloads.tatoeba.org/exports/per_language/deu/deu_sentences.tsv.bz2'
+
+const download = async (file, url) => {
+  if (existsSync(CACHE + file)) return
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${res.status} ${url}`)
+  writeFileSync(CACHE + file, Buffer.from(await res.arrayBuffer()))
+}
+
 const lines = async (file, url) => {
-  if (!existsSync(CACHE + file)) {
-    const res = await fetch(url)
-    if (!res.ok) throw new Error(`${res.status} ${url}`)
-    writeFileSync(CACHE + file, await res.text())
-  }
+  await download(file, url)
   return readFileSync(CACHE + file, 'utf8').split('\n').filter(Boolean)
 }
 
@@ -88,6 +96,35 @@ const yiddish = async () => {
   return [...english].sort((a, b) => best(a[1]) - best(b[1]))
 }
 
+// The German frequency list is all lower case. Return a function that
+// gives a word a capital letter if German sentences write it that way
+// more often than not. The first word of a sentence does not count.
+const germanCase = async () => {
+  await download('de-sentences.tsv.bz2', GERMAN_SENTENCES)
+  const text = execFileSync('bunzip2', ['-c', CACHE + 'de-sentences.tsv.bz2'], {
+    encoding: 'utf8',
+    maxBuffer: 1 << 30,
+  })
+  // lower case word -> count with a capital minus count without
+  const score = new Map()
+  for (const line of text.split('\n')) {
+    const words = (line.split('\t')[2] ?? '').match(/\p{L}+/gu) ?? []
+    for (const w of words.slice(1)) {
+      const lower = w.toLowerCase()
+      const capital = w === lower[0].toUpperCase() + lower.slice(1)
+      if (capital || w === lower) {
+        score.set(lower, (score.get(lower) ?? 0) + (capital ? 1 : -1))
+      }
+    }
+  }
+  return w => (score.get(w) > 0 ? w[0].toUpperCase() + w.slice(1) : w)
+}
+
+// English words that are not a link to a sign: the articles, which
+// ASL does not have, and words of one letter other than "i", which
+// match only the sign for that letter of the alphabet.
+const noSign = e => e === 'the' || e === 'an' || (e.length === 1 && e !== 'i')
+
 mkdirSync(ROOT + 'public/v', { recursive: true })
 mkdirSync(ROOT + 'public/data', { recursive: true })
 const used = new Set()
@@ -95,19 +132,16 @@ for (const lang of LANGS) {
   // Each card is [word, signIds]. The first sign id is the one the
   // app shows. The others are signs that could also be correct, so
   // the app does not use them as wrong answers.
+  const toCase = lang === 'de' ? await germanCase() : w => w
   const cards = []
   for (const [w, en] of lang === 'yi' ? await yiddish() : await common(lang)) {
-    // A word of one letter, but not "i", matches only the sign for
-    // that letter of the alphabet.
     const signs = [
       ...new Set(
-        en
-          .filter(e => e.length > 1 || e === 'i')
-          .flatMap(e => byKeyword.get(e) ?? []),
+        en.filter(e => !noSign(e)).flatMap(e => byKeyword.get(e) ?? []),
       ),
     ]
     if (!signs.length) continue
-    cards.push([w, signs])
+    cards.push([lang === 'de' ? toCase(w) : w, signs])
     used.add(signs[0])
   }
   writeFileSync(`${ROOT}public/data/${lang}.json`, JSON.stringify(cards))
