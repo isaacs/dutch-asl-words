@@ -118,6 +118,30 @@ button.hide {
   color: #8fa3b3;
 }
 
+form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.6em;
+  width: min(100%, 18em);
+  text-align: center;
+}
+input {
+  font: inherit;
+  color: inherit;
+  background: #22364a;
+  border: 0;
+  border-radius: 12px;
+  padding: 0.6em 1em;
+}
+.error {
+  color: #ef5b5b;
+  min-height: 1.3em;
+}
+header button.hide {
+  font-size: inherit;
+}
+
 /* Wide screens: put the three choices in one row. */
 @media (min-aspect-ratio: 1/1) {
   .choices {

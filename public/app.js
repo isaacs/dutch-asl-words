@@ -1,13 +1,17 @@
 import { answer, pick, distractors, merge, HIDDEN } from './srs.js'
 
-const KEY = 'dutch-asl-state'
+// localStorage keys. Each user has a separate state on this device.
+const USER = 'dutch-asl-user'
+const stateKey = () => `dutch-asl-state:${user}`
 const $card = document.getElementById('card')
 const $stats = document.getElementById('stats')
 const $sync = document.getElementById('sync')
+const $user = document.getElementById('user')
 
 const cards = await (await fetch('data.json')).json()
 const index = new Map(cards.map(([w], i) => [w, i]))
-let state = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+let user = localStorage.getItem(USER)
+let state = {}
 let last
 let keys = {}
 
@@ -18,11 +22,13 @@ let syncTimer
 const sync = async () => {
   clearTimeout(syncTimer)
   syncTimer = undefined
+  if (!user) return
   try {
     const res = await fetch('/api/state')
+    if (res.status === 401) return showLogin()
     if (!res.ok) throw new Error(res.status)
     state = merge(state, await res.json())
-    localStorage.setItem(KEY, JSON.stringify(state))
+    localStorage.setItem(stateKey(), JSON.stringify(state))
     if (dirty) {
       dirty = false
       const put = await fetch('/api/state', {
@@ -38,7 +44,7 @@ const sync = async () => {
   }
 }
 const changed = () => {
-  localStorage.setItem(KEY, JSON.stringify(state))
+  localStorage.setItem(stateKey(), JSON.stringify(state))
   dirty = true
   syncTimer ??= setTimeout(sync, 15_000)
 }
@@ -161,5 +167,77 @@ document.addEventListener('keydown', e => {
   fn()
 })
 
-await sync()
-next()
+// Show the login form. A new name makes a new account.
+const showLogin = () => {
+  user = null
+  localStorage.removeItem(USER)
+  clearTimeout(syncTimer)
+  syncTimer = undefined
+  keys = {}
+  $stats.textContent = $sync.textContent = ''
+  $user.replaceChildren()
+  const $name = el('input', {
+    placeholder: 'Naam',
+    autocomplete: 'username',
+    autocapitalize: 'none',
+    required: true,
+  })
+  const $password = el('input', {
+    type: 'password',
+    placeholder: 'Wachtwoord',
+    autocomplete: 'current-password',
+    required: true,
+  })
+  const $error = el('div', { className: 'error' })
+  const onsubmit = async e => {
+    e.preventDefault()
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: $name.value,
+        password: $password.value,
+      }),
+    }).catch(() => null)
+    if (res?.ok) {
+      user = (await res.json()).username
+      localStorage.setItem(USER, user)
+      return start()
+    }
+    $error.textContent =
+      res?.status === 401 ? 'Dit wachtwoord klopt niet.'
+      : res?.status === 400 ?
+        'Gebruik in de naam alleen letters, cijfers, punt of streepje.'
+      : 'Er ging iets mis. Probeer het opnieuw.'
+  }
+  $card.replaceChildren(
+    el(
+      'form',
+      { onsubmit },
+      $name,
+      $password,
+      el('button', { className: 'next' }, 'Inloggen'),
+      $error,
+      el('div', { className: 'label' }, 'Nieuwe naam? Dan maak je een account.'),
+    ),
+  )
+}
+
+const logout = async () => {
+  await fetch('/api/logout', { method: 'POST' }).catch(() => {})
+  showLogin()
+}
+
+const start = async () => {
+  state = JSON.parse(localStorage.getItem(stateKey()) ?? '{}')
+  dirty = false
+  last = undefined
+  $user.replaceChildren(
+    `${user} · `,
+    el('button', { className: 'hide', onclick: logout }, 'uitloggen'),
+  )
+  await sync()
+  if (user) next()
+}
+
+if (user) await start()
+else showLogin()
