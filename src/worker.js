@@ -5,13 +5,16 @@
 // KV keys:
 //   user:<name>      { salt, hash } of the password
 //   session:<token>  the user name of a logged in browser
-//   state:<name>     the learning state of that user
+//   lang:<name>      the written language that user chose last
+//   state:<name>:<lang>  the learning state of that user in a language
 export default {
   async fetch(req, env) {
     const { pathname } = new URL(req.url)
     if (pathname.startsWith('/v/')) return video(req, env)
     if (pathname === '/api/login') return login(req, env)
     if (pathname === '/api/logout') return logout(req, env)
+    if (pathname === '/api/me') return me(req, env)
+    if (pathname === '/api/lang') return lang(req, env)
     if (pathname === '/api/state') return state(req, env)
     return new Response('not found', { status: 404 })
   },
@@ -68,13 +71,6 @@ const login = async (req, env) => {
     const salt = hex(crypto.getRandomValues(new Uint8Array(16)))
     const hash = await hashPassword(password, salt)
     await env.STATE.put(`user:${name}`, JSON.stringify({ salt, hash }))
-    // The first account gets the state from before the app had
-    // accounts.
-    const old = await env.STATE.get('state')
-    if (old) {
-      await env.STATE.put(`state:${name}`, old)
-      await env.STATE.delete('state')
-    }
   }
   const session = hex(crypto.getRandomValues(new Uint8Array(32)))
   await env.STATE.put(`session:${session}`, name, { expirationTtl: YEAR })
@@ -93,17 +89,46 @@ const logout = async (req, env) => {
   })
 }
 
-// Store the learning state of the logged in user so that all their
-// devices share it.
-const state = async (req, env) => {
+// Return the name of the logged in user, if there is one.
+const whoami = async (req, env) => {
   const session = token(req)
-  const name = session && (await env.STATE.get(`session:${session}`))
+  return session && (await env.STATE.get(`session:${session}`))
+}
+
+const me = async (req, env) => {
+  const name = await whoami(req, env)
   if (!name) return new Response(null, { status: 401 })
+  return Response.json({
+    username: name,
+    lang: (await env.STATE.get(`lang:${name}`)) ?? 'nl',
+  })
+}
+
+// Store the written language that the user chose.
+const lang = async (req, env) => {
+  const name = await whoami(req, env)
+  if (!name) return new Response(null, { status: 401 })
+  const value = await req.text()
+  if (req.method !== 'PUT' || !/^[a-z]{2}$/.test(value)) {
+    return new Response(null, { status: 400 })
+  }
+  await env.STATE.put(`lang:${name}`, value)
+  return new Response(null, { status: 204 })
+}
+
+// Store the learning state of the logged in user so that all their
+// devices share it. Each written language has a separate state.
+const state = async (req, env) => {
+  const name = await whoami(req, env)
+  if (!name) return new Response(null, { status: 401 })
+  const language = new URL(req.url).searchParams.get('lang') ?? ''
+  if (!/^[a-z]{2}$/.test(language)) return new Response(null, { status: 400 })
+  const key = `state:${name}:${language}`
   if (req.method === 'PUT') {
-    await env.STATE.put(`state:${name}`, await req.text())
+    await env.STATE.put(key, await req.text())
     return new Response(null, { status: 204 })
   }
-  return new Response((await env.STATE.get(`state:${name}`)) ?? '{}', {
+  return new Response((await env.STATE.get(key)) ?? '{}', {
     headers: { 'content-type': 'application/json' },
   })
 }

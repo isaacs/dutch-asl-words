@@ -126,6 +126,14 @@ form {
   width: min(100%, 18em);
   text-align: center;
 }
+select {
+  font: inherit;
+  color: inherit;
+  background: #22364a;
+  border: 0;
+  border-radius: 6px;
+  padding: 0.1em 0.3em;
+}
 input {
   font: inherit;
   color: inherit;

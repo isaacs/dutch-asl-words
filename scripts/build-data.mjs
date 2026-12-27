@@ -1,29 +1,35 @@
-// Match the 10,000 most common Dutch words to ASL Signbank signs and
-// write public/data.json. Download each matched video to public/v/.
+// For each written language, match its 10,000 most common words to
+// ASL Signbank signs and write public/data/<lang>.json. Download each
+// matched video to public/v/.
 //
-// Inputs (in .cache/):
-//   nl_50k.txt     Dutch word frequency list (hermitdave/FrequencyWords)
-//   nl-en.txt      Dutch to English word pairs (facebookresearch/MUSE)
-//   signbank.json  output of fetch-signbank.mjs
+// Inputs, which the script downloads to .cache/ if they are missing:
+//   <lang>_50k.txt  word frequency list (hermitdave/FrequencyWords)
+//   <lang>-en.txt   word pairs to English (facebookresearch/MUSE)
+//   yi-kaikki.jsonl Yiddish entries of Wiktionary (kaikki.org)
+// Input from fetch-signbank.mjs:
+//   signbank.json
 //
-// English is only the link between the two. It is not in the output.
+// English is the link between a language and the signs. Only the
+// English data file has English words in it.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 
 const ROOT = new URL('..', import.meta.url).pathname
 const CACHE = ROOT + '.cache/'
+const LANGS = ['nl', 'ru', 'es', 'de', 'en', 'fr', 'it', 'he', 'yi', 'ar', 'fa']
 const TOP = 10000
-const lines = f => readFileSync(CACHE + f, 'utf8').split('\n').filter(Boolean)
+const FREQ =
+  'https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/'
+const PAIRS = 'https://dl.fbaipublicfiles.com/arrival/dictionaries/'
+const YIDDISH =
+  'https://kaikki.org/dictionary/Yiddish/kaikki.org-dictionary-Yiddish.jsonl'
 
-const words = lines('nl_50k.txt')
-  .slice(0, TOP)
-  .map(l => l.split(' ')[0])
-
-// Dutch word -> English words, in file order
-const english = new Map()
-for (const l of lines('nl-en.txt')) {
-  const [nl, en] = l.split(/\s+/)
-  if (!english.has(nl)) english.set(nl, [])
-  english.get(nl).push(en)
+const lines = async (file, url) => {
+  if (!existsSync(CACHE + file)) {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`${res.status} ${url}`)
+    writeFileSync(CACHE + file, await res.text())
+  }
+  return readFileSync(CACHE + file, 'utf8').split('\n').filter(Boolean)
 }
 
 // English keyword -> sign ids. A sign whose gloss is the keyword
@@ -40,23 +46,74 @@ for (const [id, { gloss, keywords, video }] of Object.entries(signbank)) {
   }
 }
 
-// Each card is [dutchWord, signIds]. The first sign id is the one the
-// app shows. The others are signs that could also be correct, so the
-// app does not use them as wrong answers.
-const cards = []
-const used = new Set()
-for (const w of words) {
-  const signs = [
-    ...new Set((english.get(w) ?? []).flatMap(en => byKeyword.get(en) ?? [])),
-  ]
-  if (!signs.length) continue
-  cards.push([w, signs])
-  used.add(signs[0])
+// Return [word, englishWords] for the most common words of a language.
+const common = async lang => {
+  const words = (await lines(`${lang}_50k.txt`, `${FREQ}${lang}/${lang}_50k.txt`))
+    .slice(0, TOP)
+    .map(l => l.split(' ')[0])
+  if (lang === 'en') return words.map(w => [w, [w]])
+  const english = new Map()
+  for (const l of await lines(`${lang}-en.txt`, `${PAIRS}${lang}-en.txt`)) {
+    const [w, en] = l.split(/\s+/)
+    if (!english.has(w)) english.set(w, [])
+    english.get(w).push(en)
+  }
+  return words.map(w => [w, english.get(w) ?? []])
+}
+
+// Yiddish has no frequency list and no word pair list. Use the
+// English definitions from Wiktionary. Put the words in the order of
+// the frequency of their English definition.
+const yiddish = async () => {
+  const rank = new Map((await common('en')).map(([w], i) => [w, i]))
+  const english = new Map()
+  for (const l of await lines('yi-kaikki.jsonl', YIDDISH)) {
+    const { word, pos, senses } = JSON.parse(l)
+    if (pos === 'name' || pos === 'character') continue
+    for (const { glosses = [], tags = [], form_of, alt_of } of senses) {
+      if (form_of || alt_of || tags.includes('nonstandard')) continue
+      const en = glosses
+        .at(-1)
+        ?.toLowerCase()
+        .replace(/\([^)]*\)/g, '')
+        .split(/[,;]/)
+        .map(g => g.replace(/^\s*(to|a|an|the)\s+/, '').replace(/\.$/, '').trim())
+        .filter(g => rank.has(g))
+      if (!en?.length) continue
+      if (!english.has(word)) english.set(word, [])
+      english.get(word).push(...en)
+    }
+  }
+  const best = en => Math.min(...en.map(e => rank.get(e)))
+  return [...english].sort((a, b) => best(a[1]) - best(b[1]))
 }
 
 mkdirSync(ROOT + 'public/v', { recursive: true })
-writeFileSync(ROOT + 'public/data.json', JSON.stringify(cards))
-console.log(`${cards.length} cards, ${used.size} videos`)
+mkdirSync(ROOT + 'public/data', { recursive: true })
+const used = new Set()
+for (const lang of LANGS) {
+  // Each card is [word, signIds]. The first sign id is the one the
+  // app shows. The others are signs that could also be correct, so
+  // the app does not use them as wrong answers.
+  const cards = []
+  for (const [w, en] of lang === 'yi' ? await yiddish() : await common(lang)) {
+    // A word of one letter, but not "i", matches only the sign for
+    // that letter of the alphabet.
+    const signs = [
+      ...new Set(
+        en
+          .filter(e => e.length > 1 || e === 'i')
+          .flatMap(e => byKeyword.get(e) ?? []),
+      ),
+    ]
+    if (!signs.length) continue
+    cards.push([w, signs])
+    used.add(signs[0])
+  }
+  writeFileSync(`${ROOT}public/data/${lang}.json`, JSON.stringify(cards))
+  console.log(`${lang}: ${cards.length} cards`)
+}
+console.log(`${used.size} videos`)
 
 const todo = [...used].filter(id => !existsSync(`${ROOT}public/v/${id}.mp4`))
 let failed = 0

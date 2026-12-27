@@ -1,16 +1,21 @@
 import { answer, pick, distractors, merge, HIDDEN } from './srs.js'
+import { LANGS } from './i18n.js'
 
-// localStorage keys. Each user has a separate state on this device.
+// localStorage keys. Each user has a separate state for each written
+// language on this device.
 const USER = 'dutch-asl-user'
-const stateKey = () => `dutch-asl-state:${user}`
+const LANG = 'dutch-asl-lang'
+const stateKey = () => `dutch-asl-state:${user}:${lang}`
 const $card = document.getElementById('card')
 const $stats = document.getElementById('stats')
 const $sync = document.getElementById('sync')
 const $user = document.getElementById('user')
 
-const cards = await (await fetch('data.json')).json()
-const index = new Map(cards.map(([w], i) => [w, i]))
 let user = localStorage.getItem(USER)
+let lang = localStorage.getItem(LANG) ?? 'nl'
+let t = LANGS[lang]
+let cards = []
+let index = new Map()
 let state = {}
 let last
 let keys = {}
@@ -23,15 +28,19 @@ const sync = async () => {
   clearTimeout(syncTimer)
   syncTimer = undefined
   if (!user) return
+  const url = `/api/state?lang=${lang}`
   try {
-    const res = await fetch('/api/state')
+    const res = await fetch(url)
     if (res.status === 401) return showLogin()
     if (!res.ok) throw new Error(res.status)
-    state = merge(state, await res.json())
+    const remote = await res.json()
+    // The user chose a different language during the request.
+    if (!url.endsWith(lang)) return
+    state = merge(state, remote)
     localStorage.setItem(stateKey(), JSON.stringify(state))
     if (dirty) {
       dirty = false
-      const put = await fetch('/api/state', {
+      const put = await fetch(url, {
         method: 'PUT',
         body: JSON.stringify(state),
       })
@@ -40,7 +49,7 @@ const sync = async () => {
     $sync.textContent = ''
   } catch {
     dirty = true
-    $sync.textContent = 'niet gesynchroniseerd'
+    $sync.textContent = t.unsynced
   }
 }
 const changed = () => {
@@ -76,12 +85,12 @@ const next = () => {
   if (state[w]) quiz(i)
   else intro(i)
   const seen = cards.filter(([w]) => state[w] && state[w].s !== HIDDEN)
-  $stats.textContent = `${seen.length} / ${cards.length} woorden`
+  $stats.textContent = `${seen.length} / ${cards.length} ${t.words}`
 }
 
 const nextButton = () => {
   keys = { Enter: next, ' ': next }
-  return el('button', { className: 'next', onclick: next }, 'Verder')
+  return el('button', { className: 'next', onclick: next }, t.next)
 }
 
 // First time: show the word and the sign together.
@@ -90,7 +99,7 @@ const intro = i => {
   answer(state, w, false, Date.now())
   changed()
   $card.replaceChildren(
-    el('div', { className: 'label' }, 'Nieuw woord'),
+    el('div', { className: 'label' }, t.newWord),
     el('div', { className: 'word' }, w),
     el('div', { className: 'prompt' }, video(sign)),
     nextButton(),
@@ -123,7 +132,7 @@ const quiz = i => {
           target: '_blank',
           rel: 'noopener',
         },
-        'Bron: ASL Signbank',
+        `${t.source}: ASL Signbank`,
       ),
       el(
         'button',
@@ -135,7 +144,7 @@ const quiz = i => {
             next()
           },
         },
-        'Dit paar klopt niet, verberg het',
+        t.hide,
       ),
     )
   }
@@ -175,16 +184,18 @@ const showLogin = () => {
   syncTimer = undefined
   keys = {}
   $stats.textContent = $sync.textContent = ''
+  document.documentElement.lang = lang
+  document.documentElement.dir = t.rtl ? 'rtl' : 'ltr'
   $user.replaceChildren()
   const $name = el('input', {
-    placeholder: 'Naam',
+    placeholder: t.username,
     autocomplete: 'username',
     autocapitalize: 'none',
     required: true,
   })
   const $password = el('input', {
     type: 'password',
-    placeholder: 'Wachtwoord',
+    placeholder: t.password,
     autocomplete: 'current-password',
     required: true,
   })
@@ -204,10 +215,9 @@ const showLogin = () => {
       return start()
     }
     $error.textContent =
-      res?.status === 401 ? 'Dit wachtwoord klopt niet.'
-      : res?.status === 400 ?
-        'Gebruik in de naam alleen letters, cijfers, punt of streepje.'
-      : 'Er ging iets mis. Probeer het opnieuw.'
+      res?.status === 401 ? t.wrongPassword
+      : res?.status === 400 ? t.badName
+      : t.failed
   }
   $card.replaceChildren(
     el(
@@ -215,9 +225,9 @@ const showLogin = () => {
       { onsubmit },
       $name,
       $password,
-      el('button', { className: 'next' }, 'Inloggen'),
+      el('button', { className: 'next' }, t.login),
       $error,
-      el('div', { className: 'label' }, 'Nieuwe naam? Dan maak je een account.'),
+      el('div', { className: 'label' }, t.newAccount),
     ),
   )
 }
@@ -227,16 +237,48 @@ const logout = async () => {
   showLogin()
 }
 
-const start = async () => {
+// Use a written language: its interface text, its cards, and the
+// state of the user in that language.
+const setLang = async l => {
+  lang = LANGS[l] ? l : 'nl'
+  t = LANGS[lang]
+  localStorage.setItem(LANG, lang)
+  document.documentElement.lang = lang
+  document.documentElement.dir = t.rtl ? 'rtl' : 'ltr'
+  cards = await (await fetch(`data/${lang}.json`)).json()
+  index = new Map(cards.map(([w], i) => [w, i]))
   state = JSON.parse(localStorage.getItem(stateKey()) ?? '{}')
   dirty = false
   last = undefined
+  const $lang = el(
+    'select',
+    {
+      onchange: async () => {
+        // Send the changes in the old language before the switch.
+        if (dirty) await sync()
+        fetch('/api/lang', { method: 'PUT', body: $lang.value }).catch(() => {})
+        setLang($lang.value)
+      },
+    },
+    ...Object.entries(LANGS).map(([value, { name }]) =>
+      el('option', { value, selected: value === lang }, name),
+    ),
+  )
   $user.replaceChildren(
-    `${user} · `,
-    el('button', { className: 'hide', onclick: logout }, 'uitloggen'),
+    $lang,
+    ` ${user} · `,
+    el('button', { className: 'hide', onclick: logout }, t.logout),
   )
   await sync()
   if (user) next()
+}
+
+// Get the language that the user chose last, on any device. With no
+// network, use the last language of this device.
+const start = async () => {
+  const res = await fetch('/api/me').catch(() => null)
+  if (res?.status === 401) return showLogin()
+  await setLang(res?.ok ? (await res.json()).lang : lang)
 }
 
 if (user) await start()
